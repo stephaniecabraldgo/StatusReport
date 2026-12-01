@@ -986,8 +986,9 @@ let started=false;
 async function start(){
   if(started) return; const {data:{session}}=await SB.auth.getSession(); if(!session){authView('login');return;}
   S.me=session.user.id; $('#obraSel').hidden=false;
-  let {data:perfil}=await SB.from('perfis').select('nome,papel').eq('id',S.me).maybeSingle();
-  if(!perfil){try{await SB.rpc('garantir_perfil');({data:perfil}=await SB.from('perfis').select('nome,papel').eq('id',S.me).maybeSingle());}catch(e){}}
+  let {data:perfil,error:perr}=await SB.from('perfis').select('nome,papel').eq('id',S.me).maybeSingle();
+  if(!perfil&&!perr){try{await SB.rpc('garantir_perfil');({data:perfil,error:perr}=await SB.from('perfis').select('nome,papel').eq('id',S.me).maybeSingle());}catch(e){}}
+  if(perr){$('#who').textContent=session.user.email;$('#main').innerHTML=`<div class="empty stack" style="align-items:center"><b>Não consegui ler seu perfil no banco</b><div>Erro do Supabase: ${esc(perr.message||perr.code||'desconhecido')}</div><div class="muted">Mande um print desta tela para quem configurou o site.</div></div>`;return;}
   $('#who').innerHTML=`${esc(perfil?.nome||session.user.email)} · <a href="#" id="sairLink">Sair</a>`;
   $('#sairLink').onclick=e=>{e.preventDefault();sair();};
   if(!perfil||!['admin','equipe'].includes(perfil.papel)){

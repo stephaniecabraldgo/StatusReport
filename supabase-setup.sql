@@ -88,3 +88,10 @@ begin
   return p;
 end $$;
 grant execute on function public.garantir_perfil() to authenticated;
+
+-- 5) Permissões de acesso às tabelas pelo site (projetos novos do Supabase não liberam sozinhos)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.docs to authenticated;
+grant select, update on public.perfis to authenticated;
+grant execute on function public.eh_membro() to authenticated;
+grant execute on function public.eh_admin() to authenticated;
