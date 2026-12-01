@@ -924,12 +924,12 @@ document.addEventListener('submit',async e=>{
   if(e.target.id!=='fAuth') return; e.preventDefault(); const f=new FormData(e.target); const email=String(f.get('email')||'').trim(), senha=String(f.get('senha')||'');
   const mode=S.authMode;
   try{
-    if(mode==='login'){const {error}=await SB.auth.signInWithPassword({email,password:senha});if(error)throw error;}
+    if(mode==='login'){const btn=e.target.querySelector('button[type=submit]');btn.disabled=true;btn.textContent='Entrando…';const {error}=await SB.auth.signInWithPassword({email,password:senha});if(error)throw error;await start();}
     if(mode==='cadastro'){const {error,data}=await SB.auth.signUp({email,password:senha,options:{data:{nome:String(f.get('nome')).trim()},emailRedirectTo:location.origin+location.pathname}});if(error)throw error;
       if(!data.session) authView('login','Conta criada. Confirme pelo link enviado ao seu e-mail e depois entre aqui.');}
     if(mode==='esqueci'){const {error}=await SB.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(error)throw error;authView('login','Enviamos um link para '+email+' criar uma nova senha.');}
     if(mode==='senha'){const {error}=await SB.auth.updateUser({password:senha});if(error)throw error;toast('Senha atualizada');start();}
-  }catch(err){const m=String(err.message||'');authView(mode, /Invalid login/i.test(m)?'E-mail ou senha incorretos.':/registered/i.test(m)?'Este e-mail já tem conta. Use “Entrar” ou “Esqueci a senha”.':/Password/i.test(m)?'A senha precisa ter pelo menos 6 caracteres.':'Não deu certo: '+m);}
+  }catch(err){const m=String(err.message||'');authView(mode, /not confirmed/i.test(m)?'Seu e-mail ainda não foi confirmado. Abra o link que enviamos ou use “Esqueci a senha” para receber um novo.':/Invalid login/i.test(m)?'E-mail ou senha incorretos.':/registered/i.test(m)?'Este e-mail já tem conta. Use “Entrar” ou “Esqueci a senha”.':/Password/i.test(m)?'A senha precisa ter pelo menos 6 caracteres.':'Não deu certo: '+m);}
 });
 async function sair(){await SB.auth.signOut();location.reload();}
 
@@ -974,8 +974,11 @@ async function boot(){
     if(ev==='PASSWORD_RECOVERY'){authView('senha');return;}
     if(ev==='SIGNED_OUT'){location.reload();}
   });
+  const hashErr=/error_code=([a-z_]+)/.exec(location.hash);
   const {data:{session}}=await SB.auth.getSession();
   if(/type=(recovery|invite)/.test(location.hash)){authView('senha');return;}
+  if(hashErr||/access_token=/.test(location.hash)) history.replaceState(null,'',location.pathname);
+  if(hashErr&&!session){authView('login',hashErr[1]==='otp_expired'?'Esse link do e-mail expirou ou já foi usado. Entre com seu e-mail e senha. Se não lembrar a senha, use “Esqueci a senha”.':'O link do e-mail não funcionou. Entre com seu e-mail e senha.');return;}
   if(!session){authView('login');return;}
   start();
 }
