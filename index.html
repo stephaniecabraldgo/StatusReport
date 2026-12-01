@@ -127,6 +127,11 @@ textarea{min-height:90px;resize:vertical}
 .prev-i.red span{color:var(--accent)}
 .prev-i .btn{flex:none}
 @media (max-width:760px){.split.on{display:flex;flex-direction:column-reverse}.prev{position:static;max-height:none}}
+.cmp-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.cmp-grid>*{min-width:0}
+.cmp-grid .sheet{padding:18px 20px;font-size:13px}
+.cmp-t{font-family:var(--f-display);font-weight:700;margin-bottom:8px}
+@media (max-width:900px){.cmp-grid{grid-template-columns:1fr}}
 .check{display:flex;gap:8px;align-items:center;font-size:14px}
 details summary{cursor:pointer;font-weight:600}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
@@ -233,7 +238,7 @@ async function resolveNames(){
 }
 
 /* ---------- render ---------- */
-const TABS=[['atividade','Atividades'],['obs','Observações'],['pendencia','Pendências'],['reuniao','Reuniões'],['gestor','Gestor em obra'],['mudanca','Mudanças'],['decisao','Decisões do cliente'],['inventario','Inventário'],['prevista','Próxima semana'],['cronograma','Cronograma'],['fotos','Fotos'],['relatorio','Gerar relatório'],['obras','Obras'],['equipe','Equipe']];
+const TABS=[['atividade','Atividades'],['obs','Observações'],['pendencia','Pendências'],['reuniao','Reuniões'],['gestor','Gestor em obra'],['mudanca','Mudanças'],['decisao','Decisões do cliente'],['inventario','Inventário'],['prevista','Próxima semana'],['cronograma','Cronograma'],['fotos','Fotos'],['relatorio','Gerar relatório'],['arquivo','Arquivo Word'],['obras','Obras'],['equipe','Equipe']];
 const TEAM_TABS=['atividade','obs','fotos','cronograma'];
 function tabsList(){return S.admin?TABS:TABS.filter(t=>TEAM_TABS.includes(t[0]));}
 function render(){
@@ -251,9 +256,9 @@ function render(){
     m.innerHTML = S.admin ? `<div class="empty stack" style="align-items:center"><div>Nenhuma obra cadastrada ainda.</div><a class="btn primary" href="#obras">Cadastrar a primeira obra</a></div>`
       : `<div class="empty">Nenhuma obra cadastrada ainda. Peça para a engenheira responsável cadastrar a obra.</div>`; return;}
   const keep = captureFocus();
-  const fn={equipe:rEquipe,inventario:rInventario,cronograma:rCrono,fotos:rFotos,relatorio:rRelatorio,obras:rObras}[S.tab];
+  const fn={arquivo:rArquivo,equipe:rEquipe,inventario:rInventario,cronograma:rCrono,fotos:rFotos,relatorio:rRelatorio,obras:rObras}[S.tab];
   if(S.criandoStatus&&S.admin&&S.tab!=='obras') rNovoStatus(m);
-  else if(!S.statusId&&!['obras','inventario','cronograma','equipe'].includes(S.tab)){ if(S.admin) rNovoStatus(m); else m.innerHTML='<div class="empty">Nenhum status aberto para esta obra ainda.</div>'; }
+  else if(!S.statusId&&!['obras','inventario','cronograma','equipe','arquivo'].includes(S.tab)){ if(S.admin) rNovoStatus(m); else m.innerHTML='<div class="empty">Nenhum status aberto para esta obra ainda.</div>'; }
   else if(fn) fn(m); else rSecao(m,S.tab);
   restoreFocus(keep);
 }
@@ -416,9 +421,9 @@ async function updItem(id,patch){try{await S.db.doc('obras/'+S.obraId+'/itens/'+
 /* ---------- Inventário ---------- */
 function rInventario(m){
   const o=obra()||{};
-  m.innerHTML=`<div class="section-h"><h2>Inventário de Materiais</h2><span class="muted">${(o.inventario||[]).length} itens</span></div>
-  <p class="muted" style="margin:-6px 0 14px;font-size:14px">O inventário é da obra e sai igual em todo status. Um item por linha, como deve aparecer no relatório.</p>
-  <form id="fInv" class="card stack"><textarea id="invTxt" name="inv" style="min-height:360px">${esc((o.inventario||[]).join('\n'))}</textarea>
+  m.innerHTML=`<div class="section-h"><h2>Inventário de Materiais</h2><span class="muted">${invList(o).length} itens</span></div>
+  <p class="muted" style="margin:-6px 0 14px;font-size:14px">O inventário sai igual em todos os status. Começa com a lista padrão; edite aqui quando algo mudar na obra. Um item por linha, como deve aparecer no relatório.</p>
+  <form id="fInv" class="card stack"><textarea id="invTxt" name="inv" style="min-height:360px">${esc(invList(o).join('\n'))}</textarea>
   <div><button class="btn primary" type="submit">Salvar inventário</button></div></form>`;
 }
 async function salvarInv(form){const lines=String(new FormData(form).get('inv')||'').split('\n').map(s=>s.trim()).filter(Boolean);
@@ -470,6 +475,7 @@ document.addEventListener('change',async e=>{
   const t=e.target; bindForm(e);
   if(t.id==='fEquipe'){S.form.equipe=t.value;render();}
   if(t.id==='fFotos'){await addFotos([...t.files]);t.value='';}
+  if(t.id==='fArqDocx'){const st=t.dataset.st;for(const file of t.files){try{await arquivarDocx(st,file,file.name);}catch(e){toast('Não consegui enviar '+file.name);}}t.value='';toast('Word arquivado');}
   if(t.id==='fBackup'){await importarBackup(t.files[0]);t.value='';}
   if(t.id==='fImport'){await importar(t.files[0]);t.value='';}
   if(t.id==='fCronoImg'){await addCronoImgs([...t.files]);t.value='';}
@@ -646,8 +652,10 @@ async function exportNovas(){
 /* ---------- Relatório: modelo ---------- */
 function dedupe(list){const seen=new Set();return list.filter(i=>{const k=norm(i.texto)+'|'+(i.equipe||'');if(seen.has(k))return false;seen.add(k);return true;});}
 const byData=(a,b)=>(a.data||'').localeCompare(b.data||'')||((a.ordem??a.criadoEm??0)-(b.ordem??b.criadoEm??0));
-function modelo(){
-  const [ini,fim]=S.period; const o=obra()||{};
+const INV_PADRAO=["1 unidade de Serra Circular Makita ¼ 1800W 220V 5007N;", "1 unidade de esmerilhadeira angular 4 ½” 750W 220V;", "1 unidade de Marmiteiro;", "1 unidade de Bebedouro;", "1 unidade de caixa de água;", "1 unidade de Marreta 2kg;", "1 unidade de Marreta 5kg;", "1 unidade de prumo de parede;", "2 unidades de Pá;", "1 unidade de nível de laser;", "1 unidade do tripe para o nível de laser;", "1 unidade de nível bolha;", "1 unidade de Pé de cabra;", "2 unidades de Enxada", "1 unidade de Alabanca;", "2 unidades de Carrinho de mão;", "1 unidade de Picareta;", "1 unidade de Cavoca;", "1 unidade de Martelo;", "1 unidade de Prumo de centro;", "1 unidade de Trena de 30m;", "1 unidade de Turquesa;"];
+const invList=o=>(o&&o.inventario&&o.inventario.length)?o.inventario:INV_PADRAO;
+function modelo(per0,stId){
+  const [ini,fim]=per0||S.period; const o=obra()||{}; stId=stId||S.statusId;
   const all=S.itens.slice().sort(byData);
   const per=all.filter(i=>i.data>=ini&&i.data<=fim);
   const ate=all.filter(i=>i.data<=fim);
@@ -686,12 +694,12 @@ function modelo(){
   const dec=ate.filter(i=>i.secao==='decisao'); dec.forEach(i=>{P('BUL_DEC',i.texto,{red:i.destaque});fotosInline(i);}); if(!dec.length) P('TEXT','Sem decisões registradas.');
   P('BLANK','');
   P('H1','Inventário de Materiais');
-  (o.inventario||[]).forEach(t=>P('BUL_INV',t)); if(!(o.inventario||[]).length) P('TEXT','Sem itens no inventário.');
+  invList(o).forEach(t=>P('BUL_INV',t));
   P('BLANK','');
   P('H1','Atividades previstas para próxima semana');
   grupo(per.filter(i=>i.secao==='prevista'),'BUL_PREV','Equipes Terceirizadas');
   P('BLANK','');
-  const rel=S.rels[S.statusId]||{};
+  const rel=S.rels[stId]||{};
   P('OBS_TITLE','Cronograma com percentual executado');
   (rel.cronograma||[]).forEach(p=>B.push({k:'IMG',foto:p,wide:true}));
   if(!(rel.cronograma||[]).length) P('TEXT','(Anexe o print do cronograma na aba Relatório.)',{hint:true});
@@ -702,9 +710,7 @@ function modelo(){
   if(!fotos.length) P('TEXT','Sem fotos na quinzena.');
   return B;
 }
-function rRelatorio(m){
-  const [ini,fim]=S.period; const o=obra()||{}; const B=modelo(); const st=S.rels[S.statusId]||{};
-  const per=itensPeriodo(); const nF=fotosPeriodo().filter(x=>x.p.rel!==false).length;
+function sheetHtml(B,ini,fim,o){
   let html='',ul=null; const close=()=>{if(ul){html+='</ul>';ul=null;}};
   for(const b of B){
     if(/^BUL_/.test(b.k)){if(!ul){html+='<ul>';ul=1;} html+=`<li class="${b.red?'red':''}">${esc(b.text)}</li>`;continue;}
@@ -717,12 +723,45 @@ function rRelatorio(m){
     else if(b.k==='IMG') html+=`<figure class="${b.wide?'wide':''}"><img src="${esc(blobUrl(b.foto.id))}" alt="" loading="lazy">${b.caption?`<figcaption>${esc(b.caption)}</figcaption>`:''}</figure>`;
   }
   close();
-  m.innerHTML=`<div class="section-h"><h2>Status ${esc(st.numero??'')} · ${br(ini)} a ${br(fim)}</h2></div>
-  <div class="card row" style="margin-bottom:16px;align-items:center;justify-content:space-between">
-    <div class="muted" style="font-size:14px;flex:1 1 300px">${per.filter(i=>i.secao==='atividade').length} atividades, ${per.filter(i=>i.secao==='obs').length} observações recentes e ${nF} fotos. Confira abaixo como vai ficar e baixe o Word no modelo do relatório.</div>
-    <button class="btn primary" data-act="gerarDocx">Baixar relatório em Word</button>
+  return `<div class="sheet"><div class="hd"><span>${br(ini)} a ${br(fim)}</span><span style="text-align:right">Status Report<br><b>${esc(o.nome||'')}</b></span></div>${html}</div>`;
+}
+function arquivosCard(stId){
+  const r=S.rels[stId]||{}; const L=r.arquivos||[];
+  return `<div class="card stack"><h3 style="font-size:16px">Word arquivado do Status ${esc(r.numero??'')}</h3>
+    ${L.length?L.map((f,ix)=>`<div class="row" style="align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:6px"><span style="min-width:0;overflow-wrap:anywhere">${esc(f.nome)} <span class="mono muted">${f.em?br(f.em):''}</span></span>
+      <span class="row" style="gap:6px"><button class="btn small" data-act="baixarArq" data-st="${esc(stId)}" data-ix="${ix}">Baixar</button>${S.admin?(S.confirmDoc===stId+':'+ix?`<button class="btn small danger" data-act="rmArqOk" data-st="${esc(stId)}" data-ix="${ix}">Confirmar</button>`:`<button class="btn small ghost danger" data-act="rmArq" data-st="${esc(stId)}" data-ix="${ix}">Remover</button>`):''}</span></div>`).join('')
+      :'<div class="muted" style="font-size:14px">Nenhum Word arquivado ainda. Ao baixar o relatório, ele é guardado aqui automaticamente.</div>'}
+    ${S.admin?`<label class="btn small" style="align-self:flex-start">Enviar Word já pronto (.docx)<input type="file" id="fArqDocx" data-st="${esc(stId)}" accept=".docx,.doc" multiple hidden></label>`:''}
+  </div>`;
+}
+function rRelatorio(m){
+  const [ini,fim]=S.period; const o=obra()||{}; const B=modelo(); const st=S.rels[S.statusId]||{};
+  const per=itensPeriodo(); const nF=fotosPeriodo().filter(x=>x.p.rel!==false).length;
+  const prev=prevStatus(); const cmp=prev&&S.cmpRel!==false;
+  m.innerHTML=`<div class="section-h"><h2>Status ${esc(st.numero??'')} · ${br(ini)} a ${br(fim)}</h2>${prev?`<button class="btn small" data-act="toggleCmp">${cmp?'Esconder':'Comparar com'} Status ${esc(prev.numero)}</button>`:''}</div>
+  <div class="grid2" style="margin-bottom:16px">
+    <div class="card stack">
+      <div class="muted" style="font-size:14px">${per.filter(i=>i.secao==='atividade').length} atividades, ${per.filter(i=>i.secao==='obs').length} observações recentes e ${nF} fotos. Ao baixar, o Word também fica guardado no arquivo deste status.</div>
+      <button class="btn primary" data-act="gerarDocx" style="align-self:flex-start">Baixar relatório em Word</button>
+    </div>
+    ${arquivosCard(S.statusId)}
   </div>
-  <div class="sheet-wrap"><div class="sheet"><div class="hd"><span>${br(ini)} a ${br(fim)}</span><span style="text-align:right">Status Report<br><b>${esc(o.nome||'')}</b></span></div>${html}</div></div>`;
+  ${cmp?`<div class="cmp-grid"><div><div class="cmp-t">Status ${esc(prev.numero)} (anterior)</div><div class="sheet-wrap">${sheetHtml(modelo([prev.inicio,prev.fim],prev.id),prev.inicio,prev.fim,o)}</div></div>
+     <div><div class="cmp-t">Status ${esc(st.numero??'')} (atual)</div><div class="sheet-wrap">${sheetHtml(B,ini,fim,o)}</div></div></div>`
+   :`<div class="sheet-wrap">${sheetHtml(B,ini,fim,o)}</div>`}`;
+}
+function rArquivo(m){
+  const L=statusList(); const o=obra()||{};
+  m.innerHTML=`<div class="section-h"><h2>Arquivo de status em Word</h2><span class="muted">${esc(o.nome||'')}</span></div>
+  <p class="muted" style="margin:-6px 0 14px;font-size:14px">Todos os Words desta obra, por status. Os gerados pelo site entram aqui sozinhos; os antigos você pode enviar.</p>
+  <div class="stack">${L.length?L.map(r=>arquivosCard(r.id)).join(''):'<div class="empty">Nenhum status nesta obra ainda.</div>'}</div>`;
+}
+async function arquivarDocx(stId,blob,nome){
+  const id='docs/'+uid()+'.docx';
+  const {error}=await SB.storage.from('fotos').upload(id,blob,{contentType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+  if(error) throw error;
+  const cur=(S.rels[stId]?.arquivos||[]).slice(); cur.unshift({id,nome,em:today()});
+  await S.db.doc('obras/'+S.obraId+'/relatorios/'+stId).update({arquivos:cur});
 }
 async function addCronoImgs(files){
   if(!S.assets) {toast('Sem permissão para enviar imagens.');return;}
@@ -775,8 +814,9 @@ async function gerarDocx(){
     const hd=(await zip.file('word/header1.xml').async('string')).replace('{{PERIODO}}',()=>xesc(br(ini)+' a '+br(fim))).replace('{{OBRA}}',()=>xesc(o.nome||''));
     zip.file('word/header1.xml',hd);
     const out=await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',compression:'DEFLATE'});
-    const fname=`Status report ${o.apelido||o.nome} - ${brShort(ini)} a ${brShort(fim)}.${fim.slice(0,4)}.docx`;
+    const fname=`Status Report ${o.apelido||o.nome} - .docx`;
     await salvarArquivo(fname,out);
+    try{await arquivarDocx(S.statusId,out,fname);}catch(e){toast('Baixado, mas não consegui guardar no arquivo do site.');}
   }catch(e){console.error(e);toast('Não consegui montar o Word. Tente de novo.');}
 }
 
@@ -789,7 +829,7 @@ function rObras(m){
       <div class="row"><label class="f grow">Nome no cabeçalho do relatório<input type="text" name="nome" value="${esc(o.nome||'')}" placeholder="Obra Anexo Nilton e Eli" required></label>
       <label class="f grow">Nome curto (nome do arquivo)<input type="text" name="apelido" value="${esc(o.apelido||'')}" placeholder="Nilton e Eli"></label></div>
       <label class="f">Empresas terceirizadas <span class="hint">Uma por linha</span><textarea name="empresas">${esc((o.empresas||[]).join('\n'))}</textarea></label>
-      <label class="f">Inventário de materiais <span class="hint">Um item por linha, como sai no relatório</span><textarea name="inventario" style="min-height:160px">${esc((o.inventario||[]).join('\n'))}</textarea></label>
+      <label class="f">Inventário de materiais <span class="hint">Um item por linha, como sai no relatório</span><textarea name="inventario" style="min-height:160px">${esc(invList(o).join('\n'))}</textarea></label>
       <div class="row"><button class="btn primary" type="submit">Salvar obra</button><button class="btn ghost" type="button" data-act="fecharObra">Cancelar</button>
       ${o.id?(S.confirmArq===o.id?`<button class="btn danger" type="button" data-act="arqOk">Confirmar arquivamento</button>`:`<button class="btn ghost danger" type="button" data-act="arquivar">Arquivar obra</button>`):''}</div>
     </form>`:''}
@@ -839,6 +879,10 @@ document.addEventListener('click',async e=>{
   if(a==='exportNovas') await exportNovas();
   if(a==='marcarExport'){for(const t of S.tarefas.filter(t=>t.origem==='site'&&!t.exportada)) await S.db.doc('obras/'+S.obraId+'/tarefas/'+t.id).update({exportada:true});toast('Marcadas como lançadas no Project');}
   if(a==='gerarDocx') await gerarDocx();
+  if(a==='toggleCmp'){S.cmpRel=S.cmpRel===false;render();}
+  if(a==='baixarArq'){const f=(S.rels[b.dataset.st]?.arquivos||[])[+b.dataset.ix];if(f){try{await salvarArquivo(f.nome,await getBlob(f.id));}catch(e){toast('Não consegui baixar.');}}}
+  if(a==='rmArq'){S.confirmDoc=b.dataset.st+':'+b.dataset.ix;render();}
+  if(a==='rmArqOk'){const st=b.dataset.st;const L=(S.rels[st]?.arquivos||[]).slice();const [f]=L.splice(+b.dataset.ix,1);S.confirmDoc=null;try{await SB.storage.from('fotos').remove([f.id]);}catch(e){}await S.db.doc('obras/'+S.obraId+'/relatorios/'+st).update({arquivos:L});toast('Arquivo removido');}
   if(a==='backup') await baixarBackup();
   if(a==='rmCrono'){const key=S.statusId;const cur=(S.rels[key]?.cronograma||[]).filter((_,ix)=>ix!==+b.dataset.ix);await S.db.doc('obras/'+S.obraId+'/relatorios/'+key).update({cronograma:cur});}
   if(a==='novaObra'){S.editObra='nova';render();}
