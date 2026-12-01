@@ -983,7 +983,8 @@ let started=false;
 async function start(){
   if(started) return; const {data:{session}}=await SB.auth.getSession(); if(!session){authView('login');return;}
   S.me=session.user.id; $('#obraSel').hidden=false;
-  const {data:perfil}=await SB.from('perfis').select('nome,papel').eq('id',S.me).maybeSingle();
+  let {data:perfil}=await SB.from('perfis').select('nome,papel').eq('id',S.me).maybeSingle();
+  if(!perfil){try{await SB.rpc('garantir_perfil');({data:perfil}=await SB.from('perfis').select('nome,papel').eq('id',S.me).maybeSingle());}catch(e){}}
   $('#who').innerHTML=`${esc(perfil?.nome||session.user.email)} · <a href="#" id="sairLink">Sair</a>`;
   $('#sairLink').onclick=e=>{e.preventDefault();sair();};
   if(!perfil||!['admin','equipe'].includes(perfil.papel)){

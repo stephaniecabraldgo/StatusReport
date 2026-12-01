@@ -72,3 +72,19 @@ drop policy if exists fotos_alterar on storage.objects;
 create policy fotos_alterar on storage.objects for update to authenticated using (bucket_id = 'fotos' and public.eh_membro());
 drop policy if exists fotos_apagar on storage.objects;
 create policy fotos_apagar on storage.objects for delete to authenticated using (bucket_id = 'fotos' and public.eh_admin());
+
+-- 4) Garante o perfil de quem já tinha conta antes deste script (o site chama sozinho ao entrar)
+create or replace function public.garantir_perfil() returns text
+language plpgsql security definer set search_path = public as $$
+declare u auth.users; p text;
+begin
+  select * into u from auth.users where id = auth.uid();
+  if u.id is null then return null; end if;
+  insert into public.perfis (id, nome, email, papel)
+  values (u.id, coalesce(u.raw_user_meta_data->>'nome', split_part(u.email,'@',1)), u.email,
+          case when exists (select 1 from public.perfis where papel = 'admin') then 'pendente' else 'admin' end)
+  on conflict (id) do nothing;
+  select papel into p from public.perfis where id = u.id;
+  return p;
+end $$;
+grant execute on function public.garantir_perfil() to authenticated;
